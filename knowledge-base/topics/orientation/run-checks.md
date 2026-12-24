@@ -3,7 +3,7 @@ id: 20261030-run-checks
 title: Running the checks
 tags: [orientation, tooling]
 created: 2026-10-30
-updated: 2026-10-30
+updated: 2026-12-24
 related: [20261030-editable-install, 20261030-session-protocol]
 summary: The one command that reproduces CI locally, and the baseline it should report.
 ---
@@ -31,11 +31,10 @@ scripts/check.sh
 ```
 
 ### Baseline
-On 30-Oct-2026 (commit `fb0c367`, Python 3.13): all linters clean,
-pytest 429 passed and 1 skipped (416 before the knowledge-base tests were
-added), `aet version` → `aet 0.1.0`. With coverage on, 39
-`ResourceWarning: unclosed database` warnings are a known open item (see
-WORKLOG). A drop in the
+On 2026-12-24 (Python 3.12 and 3.13): all linters clean, pytest 445 passed,
+no warnings, `aet version` → `aet 0.1.0`. Without LibreDWG on `PATH`
+two of those tests skip instead (`scripts/install_libredwg.sh`); a separate CI
+job runs them. A drop in the
 passed count without a matching test removal means tests stopped being
 collected; investigate before continuing.
 

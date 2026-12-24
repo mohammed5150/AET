@@ -13,19 +13,21 @@ Entry format:
 - Lessons: <note ids added or updated> (or "none")
 ```
 
-## 2026-12-24 — Real LibreDWG conversion tested
-- Changed: knowledge base only; no source or test changes.
-- Verified: with LibreDWG 0.15 built from source, `scripts/check.sh` → all
-  steps pass, pytest 431 passed, 0 skipped; `dwg.py` coverage 61 % → 75 %.
-  Synthetic AC1015 and AC1032 drawings kept all entities, layers, coordinates
-  and block attributes.
-- Open: damaged DWGs can be reported as success with entities missing, because
-  `_run` ignores `dwg2dxf` errors when the exit code is 0; owner to decide
-  between failing and warning. CI does not install LibreDWG, so the real
-  round-trip test is skipped there. ODA backend and real project DWGs untested.
-  From the entry below: `develop` is gone from the remote; the 39
-  `ResourceWarning`s did not appear in this session's runs, cause not traced.
-- Lessons: 20261224-dwg2dxf-exit-zero.
+## 2026-12-24 — DWG error handling and resource leaks fixed
+- Changed: a DWG is rejected when `dwg2dxf` reports errors despite exit code 0
+  (SDS-006 §3.2, §6); converter output that is not UTF-8 no longer crashes the
+  import; CLI commands close their database; the registry reader closes a
+  rejected workbook; unclosed resources now fail the tests; added
+  `scripts/install_libredwg.sh` and a CI job for the real converter.
+- Verified: `scripts/check.sh` with LibreDWG 0.15 on 3.12 and the test suite on
+  3.13 → 445 passed, 0 skipped, no warnings. Five damaged files that used to import as
+  success are rejected. Of 142 LibreDWG sample drawings, 136 import, 6 are
+  rejected.
+- Open: the real ODA File Converter (first choice when installed) and real
+  project DWGs are untested. The Mapbox MCP server rejects its token (HTTP
+  401). `claude/lux-grid-improvements-yr935b` holds only work merged in #26;
+  owner to delete it. `develop` is already gone from the remote.
+- Lessons: 20261224-dwg2dxf-exit-zero, 20261224-resource-warnings.
 
 ## 2026-10-30 — Agent knowledge base set up
 - Changed: corrected AGENTS.md (src/aet layout, no requirements file, no
