@@ -52,3 +52,47 @@ jobs:
 
       - name: Verify the CLI entry point is wired
         run: aet version
+
+  # The unit tests use stand-in converters. This job runs the same tests
+  # against the real dwg2dxf, which self-skip everywhere else.
+  dwg-conversion:
+    name: DWG conversion (LibreDWG)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Restore the LibreDWG build
+        id: libredwg
+        uses: actions/cache@v4
+        with:
+          path: ~/libredwg
+          key: libredwg-${{ runner.os }}-${{ hashFiles('scripts/install_libredwg.sh') }}
+
+      - name: Build LibreDWG
+        if: steps.libredwg.outputs.cache-hit != 'true'
+        run: scripts/install_libredwg.sh "$HOME/libredwg"
+
+      - name: Put LibreDWG on PATH
+        run: echo "$HOME/libredwg/bin" >> "$GITHUB_PATH"
+
+      # Fails the job if either tool is missing, so the tests cannot skip.
+      - name: Check the converter runs
+        run: |
+          dwg2dxf --version
+          dxf2dwg --version
+
+      - name: Install the project and development tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run the DWG conversion tests
+        run: pytest -rs tests/modules/test_dwg_conversion.py
