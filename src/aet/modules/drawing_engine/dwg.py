@@ -40,8 +40,8 @@ class DwgConverter(Protocol):
         ...
 
 
-def _run(command: list[str], failure_context: str) -> None:
-    """Run one converter invocation, mapping any failure to ProcessingError.
+def _run(command: list[str], failure_context: str) -> str:
+    """Run one converter, returning its stderr; failures are ProcessingError.
 
     The command is built by this module from an operator-configured converter
     path (``ODA_FILE_CONVERTER`` / ``DWG2DXF``, else a ``PATH`` lookup) and
@@ -53,6 +53,8 @@ def _run(command: list[str], failure_context: str) -> None:
             command,
             capture_output=True,
             text=True,
+            # Diagnostics can quote drawing text in any legacy code page.
+            errors="replace",
             timeout=_CONVERT_TIMEOUT_SECONDS,
             check=False,
         )
@@ -64,6 +66,7 @@ def _run(command: list[str], failure_context: str) -> None:
             f"{failure_context} (exit {completed.returncode}): "
             f"{diagnostic[:_DIAGNOSTIC_LIMIT]}"
         )
+    return completed.stderr or ""
 
 
 class OdaFileConverter:
@@ -126,10 +129,24 @@ class LibreDwgConverter:
         if executable is None:
             raise ProcessingError("dwg2dxf executable not found")
         produced = output_dir / f"{dwg_path.stem}.dxf"
-        _run(
+        diagnostics = _run(
             [executable, "-o", str(produced), str(dwg_path)],
             f"dwg2dxf failed for {dwg_path}",
         )
+        # dwg2dxf can drop entities, say so on stderr, and still exit 0. A
+        # partial drawing must not pass for a complete one (SDS-006 §3.2).
+        errors = [line for line in diagnostics.splitlines() if line.startswith("ERROR")]
+        if errors:
+            raise InputError(
+                f"dwg2dxf reported {len(errors)} error(s) reading {dwg_path}; "
+                "entities may be missing: "
+                f"{'; '.join(errors)[:_DIAGNOSTIC_LIMIT]}",
+                remediation=(
+                    "Repair the drawing in a CAD application (AUDIT or RECOVER) "
+                    "and save it again, or export it to DXF there and import "
+                    "the DXF."
+                ),
+            )
         if not produced.is_file():
             raise ProcessingError(f"dwg2dxf produced no DXF for {dwg_path}")
         return produced

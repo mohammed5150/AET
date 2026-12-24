@@ -48,6 +48,13 @@ Runs the ODA File Converter executable (resolved from the
 Runs `dwg2dxf` (resolved from the `DWG2DXF` environment variable, else
 `dwg2dxf` on `PATH`) as `dwg2dxf -o <out.dxf> <in.dwg>`.
 
+`dwg2dxf` can drop entities from a damaged drawing, report it only as
+`ERROR` lines on stderr, and still exit 0. The backend therefore rejects a
+conversion with any line starting `ERROR` on stderr, whatever the exit code.
+`Warning` lines do not reject a drawing. The rule prefers a refused drawing
+to an incomplete one: a missing fitting would also be missing from the asset
+list and the validation report.
+
 ## 4. DWG Interpretation Flow
 
 1. The interpreter registry maps format `"dwg"` to a
@@ -79,6 +86,7 @@ The snapshot metadata of a converted drawing must record:
 | --- | --- |
 | No backend available | `INPUT_ERROR`, remediation lists ODA File Converter, LibreDWG (`dwg2dxf`), and manual conversion |
 | Converter exits non-zero or produces no DXF | `ProcessingError` with the converter's diagnostic output (truncated) |
+| `dwg2dxf` exits 0 but reports `ERROR` lines (§3.2) | `INPUT_ERROR` with the error count, the first diagnostics (truncated) and a repair remediation |
 | Corrupt DWG rejected by converter | `InputError` |
 | Converted DXF unreadable | `INPUT_ERROR` (from the DXF interpreter) |
 
