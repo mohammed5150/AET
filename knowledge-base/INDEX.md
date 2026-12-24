@@ -35,3 +35,4 @@ earlier sessions learned, so each session starts from the last one.
 - `20261030-no-shipped-limits` — **No engineering limit is shipped** — `topics/lessons/no-shipped-limits.md` — Never hardcode a spacing, loading or photometric value; why, and where criteria belong.
 - `20261030-editable-install` — **Editable install is required** — `topics/lessons/editable-install.md` — The src/ layout means tests and the CLI need `pip install -e ".[dev]"` first.
 - `20261030-reference-documents` — **Reference documents are never committed** — `topics/lessons/reference-documents.md` — AET records where a standard is, never the document itself.
+- `20261224-dwg2dxf-exit-zero` — **dwg2dxf exits 0 on damaged drawings** — `topics/lessons/dwg2dxf-exit-zero.md` — LibreDWG can lose entities, print ERROR lines and still exit 0, so AET reports success; how to install it and what to check.
