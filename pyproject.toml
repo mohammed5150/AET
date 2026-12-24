@@ -110,6 +110,12 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 addopts = "-v"
+# An unclosed file or database is a defect. Python raises it while collecting
+# garbage, so pytest reports it as an unraisable exception; fail on both.
+filterwarnings = [
+    "error::ResourceWarning",
+    "error::pytest.PytestUnraisableExceptionWarning",
+]
 
 [tool.coverage.run]
 source = ["src/aet"]

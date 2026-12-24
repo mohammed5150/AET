@@ -5,7 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from aet.core.errors import InfrastructureError
 from aet.core.logging import AUDIT_LOG_FILE, DIAGNOSTIC_LOG_FILE
+from aet.services.persistence import Repositories
+from aet.services.sqlite import open_repositories
 from aet.ui.cli import build_service, main, resolve_config
 
 
@@ -125,7 +128,7 @@ def test_without_a_database_nothing_is_written(dxf_file: Path, tmp_path: Path):
 
 
 def test_the_database_flag_persists_state_for_a_later_process(
-    dxf_file: Path, tmp_path: Path
+    dxf_file: Path, tmp_path: Path, open_store
 ):
     database = tmp_path / "aet.db"
     exit_code = main(
@@ -144,9 +147,7 @@ def test_the_database_flag_persists_state_for_a_later_process(
     assert database.exists()
 
     # A fresh bundle stands in for the next invocation.
-    from aet.services.sqlite import connect, sqlite_repositories
-
-    repositories = sqlite_repositories(connect(database))
+    repositories = open_store(database)
     assert [p.name for p in repositories.projects.list()] == ["Persisted"]
     assert repositories.snapshots.list()
     assert repositories.reports.list()
@@ -360,3 +361,20 @@ def test_validate_exits_zero_when_every_rule_passes(tmp_path: Path, capsys):
     assert main([*_db(tmp_path), "project", "create", "Empty"]) == 0
     capsys.readouterr()
     assert main([*_db(tmp_path), "validate", "Empty"]) == 0
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_command_releases_its_store(tmp_path: Path, monkeypatch, fails: bool):
+    """The database is closed after a command, whether or not it succeeds."""
+    opened: list[Repositories] = []
+
+    def recording_open(database: Path) -> Repositories:
+        opened.append(open_repositories(database))
+        return opened[-1]
+
+    monkeypatch.setattr("aet.ui.cli.open_repositories", recording_open)
+    command = ["process", "absent"] if fails else ["project", "create", "Kilo"]
+    options = ["--log-dir", str(tmp_path / "lg"), "--database", str(tmp_path / "a.db")]
+    assert main([*options, *command]) == (1 if fails else 0)
+    with pytest.raises(InfrastructureError):
+        opened[0].projects.list()

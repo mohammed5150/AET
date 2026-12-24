@@ -496,12 +496,12 @@ def test_applicability_and_source_survive_as_value_objects():
     assert restored.applicability.criteria[0].values == ("AE", "SA")
 
 
-def test_the_catalogue_survives_process_exit(tmp_path):
+def test_the_catalogue_survives_process_exit(tmp_path, open_store):
     database = tmp_path / "aet.db"
-    written = ReferenceLibrary(sqlite_repositories(connect(database)))
+    written = ReferenceLibrary(open_store(database))
     document, edition, revision = _catalogue(written)
 
-    read = ReferenceLibrary(sqlite_repositories(connect(database)))
+    read = ReferenceLibrary(open_store(database))
     assert read.document(document.reference_id) == document
     assert read.editions_of(document.reference_id) == [edition]
     stored = read.revision(revision.revision_id)
@@ -514,6 +514,7 @@ def test_the_reference_tables_join_the_existing_schema(tmp_path):
     connection = connect(tmp_path / "aet.db")
     sqlite_repositories(connection)
     tables = set(all_tables(connection))
+    connection.close()
     assert {
         "reference_documents",
         "reference_editions",
@@ -523,11 +524,11 @@ def test_the_reference_tables_join_the_existing_schema(tmp_path):
     assert {"projects", "assets", "validation_results"} <= tables
 
 
-def test_references_belong_to_no_project(tmp_path):
+def test_references_belong_to_no_project(tmp_path, open_store):
     """A project-scoped read never returns a library entity (§12.1)."""
     for repositories in (
         in_memory_repositories(),
-        sqlite_repositories(connect(tmp_path / "aet.db")),
+        open_store(tmp_path / "aet.db"),
     ):
         library = ReferenceLibrary(repositories)
         document, _, _ = _catalogue(library)
@@ -583,8 +584,8 @@ def test_an_amended_reference_does_not_rewrite_an_existing_validation_run():
     )
 
 
-def test_a_persisted_finding_keeps_its_citation(tmp_path):
-    repositories = sqlite_repositories(connect(tmp_path / "aet.db"))
+def test_a_persisted_finding_keeps_its_citation(tmp_path, open_store):
+    repositories = open_store(tmp_path / "aet.db")
     library = ReferenceLibrary(repositories)
     _, _, revision = _catalogue(library)
     citation = library.cite(revision.revision_id, section="5.3.17").payload
@@ -598,7 +599,7 @@ def test_a_persisted_finding_keeps_its_citation(tmp_path):
     )
     repositories.validation_results.add(finding)
 
-    reread = sqlite_repositories(connect(tmp_path / "aet.db"))
+    reread = open_store(tmp_path / "aet.db")
     stored = reread.validation_results.get(finding.result_id)
     assert stored is not None
     assert stored.citation == citation
@@ -606,8 +607,8 @@ def test_a_persisted_finding_keeps_its_citation(tmp_path):
     assert stored.citation.authority is ReferenceAuthority.ICAO
 
 
-def test_a_locator_path_round_trips_as_typed_parts(tmp_path):
-    repositories = sqlite_repositories(connect(tmp_path / "aet.db"))
+def test_a_locator_path_round_trips_as_typed_parts(tmp_path, open_store):
+    repositories = open_store(tmp_path / "aet.db")
     library = ReferenceLibrary(repositories)
     _, _, revision = _catalogue(library)
     citation = library.cite(
@@ -626,9 +627,7 @@ def test_a_locator_path_round_trips_as_typed_parts(tmp_path):
     )
     repositories.validation_results.add(finding)
 
-    stored = sqlite_repositories(connect(tmp_path / "aet.db")).validation_results.get(
-        finding.result_id
-    )
+    stored = open_store(tmp_path / "aet.db").validation_results.get(finding.result_id)
     assert stored is not None
     assert stored.citation == citation
     assert stored.citation is not None
