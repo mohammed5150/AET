@@ -268,7 +268,18 @@ def sqlite_repositories(connection: sqlite3.Connection) -> Repositories:
             lambda item: item.revision_id,
         ),
         audit=SqliteAuditTrail(connection),
+        release=connection.close,
     )
+
+
+def open_repositories(database: Path) -> Repositories:
+    """Open the store at ``database``; ``Repositories.close`` releases it."""
+    connection = connect(database)
+    try:
+        return sqlite_repositories(connection)
+    except BaseException:
+        connection.close()
+        raise
 
 
 def audit_trail_of(repositories: Repositories) -> AuditTrail:

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Callable
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
@@ -19,18 +20,19 @@ from aet.core.errors import AETError, WorkflowError
 from aet.core.logging import LEVEL_NAMES, configure_logging
 from aet.core.outcome import Outcome
 from aet.models.project import Project
-from aet.services.persistence import attach_audit_sink
-from aet.services.sqlite import connect, sqlite_repositories
+from aet.services.persistence import attach_audit_sink, detach_audit_sink
+from aet.services.sqlite import open_repositories
 from aet.services.use_cases import ApplicationService
+
+type CommandHandler = Callable[[argparse.Namespace, AppConfig], int]
+type ServiceHandler = Callable[[argparse.Namespace, ApplicationService], int]
 
 
 def build_service(config: AppConfig | None = None) -> ApplicationService:
     """Wire the application service, its store, and its audit sink."""
     resolved = config or AppConfig.from_env()
     repositories = (
-        sqlite_repositories(connect(resolved.database))
-        if resolved.database is not None
-        else None
+        open_repositories(resolved.database) if resolved.database is not None else None
     )
     service = ApplicationService(repositories=repositories, config=resolved)
     attach_audit_sink(service.repositories)
@@ -104,9 +106,31 @@ def _resolve_project(service: ApplicationService, token: str) -> Project:
     )
 
 
-def _project_create(args: argparse.Namespace, config: AppConfig) -> int:
-    _require_database(config)
-    service = build_service(config)
+def _with_service(
+    *, needs_database: bool
+) -> Callable[[ServiceHandler], CommandHandler]:
+    """Give a command a wired service, and release its store afterwards."""
+
+    def decorate(handler: ServiceHandler) -> CommandHandler:
+        @wraps(handler)
+        def command(args: argparse.Namespace, config: AppConfig) -> int:
+            if needs_database:
+                _require_database(config)
+            service = build_service(config)
+            try:
+                return handler(args, service)
+            finally:
+                # The sink writes to the store, so it goes first.
+                detach_audit_sink()
+                service.repositories.close()
+
+        return command
+
+    return decorate
+
+
+@_with_service(needs_database=True)
+def _project_create(args: argparse.Namespace, service: ApplicationService) -> int:
     created = service.create_project(args.name, args.description)
     if not created.success or created.payload is None:
         _print_failure(created)
@@ -115,9 +139,8 @@ def _project_create(args: argparse.Namespace, config: AppConfig) -> int:
     return 0
 
 
-def _project_list(args: argparse.Namespace, config: AppConfig) -> int:
-    _require_database(config)
-    service = build_service(config)
+@_with_service(needs_database=True)
+def _project_list(args: argparse.Namespace, service: ApplicationService) -> int:
     projects = service.repositories.projects.list()
     if not projects:
         print("No projects yet. Create one with `aet project create NAME`.")
@@ -128,9 +151,8 @@ def _project_list(args: argparse.Namespace, config: AppConfig) -> int:
     return 0
 
 
-def _import(args: argparse.Namespace, config: AppConfig) -> int:
-    _require_database(config)
-    service = build_service(config)
+@_with_service(needs_database=True)
+def _import(args: argparse.Namespace, service: ApplicationService) -> int:
     project = _resolve_project(service, args.project)
     for file_path in args.files:
         imported = service.import_drawing(project.project_id, Path(file_path))
@@ -149,9 +171,8 @@ def _import(args: argparse.Namespace, config: AppConfig) -> int:
     return 0
 
 
-def _process(args: argparse.Namespace, config: AppConfig) -> int:
-    _require_database(config)
-    service = build_service(config)
+@_with_service(needs_database=True)
+def _process(args: argparse.Namespace, service: ApplicationService) -> int:
     project = _resolve_project(service, args.project)
     processed = service.process_drawings(project.project_id)
     if not processed.success or processed.payload is None:
@@ -162,9 +183,8 @@ def _process(args: argparse.Namespace, config: AppConfig) -> int:
     return 0
 
 
-def _validate(args: argparse.Namespace, config: AppConfig) -> int:
-    _require_database(config)
-    service = build_service(config)
+@_with_service(needs_database=True)
+def _validate(args: argparse.Namespace, service: ApplicationService) -> int:
     project = _resolve_project(service, args.project)
     validated = service.validate_project(project.project_id)
     if not validated.success or validated.payload is None:
@@ -180,9 +200,8 @@ def _validate(args: argparse.Namespace, config: AppConfig) -> int:
     return 2 if failures else 0
 
 
-def _report(args: argparse.Namespace, config: AppConfig) -> int:
-    _require_database(config)
-    service = build_service(config)
+@_with_service(needs_database=True)
+def _report(args: argparse.Namespace, service: ApplicationService) -> int:
     project = _resolve_project(service, args.project)
     reported = service.generate_report(project.project_id)
     if not reported.success or reported.payload is None:
@@ -194,8 +213,8 @@ def _report(args: argparse.Namespace, config: AppConfig) -> int:
     return 0
 
 
-def _run(args: argparse.Namespace, config: AppConfig) -> int:
-    service = build_service(config)
+@_with_service(needs_database=False)
+def _run(args: argparse.Namespace, service: ApplicationService) -> int:
     created = service.create_project(args.name)
     if not created.success or created.payload is None:
         _print_failure(created)
@@ -341,7 +360,7 @@ def _version(args: argparse.Namespace, config: AppConfig) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    handler: Callable[[argparse.Namespace, AppConfig], int] = args.handler
+    handler: CommandHandler = args.handler
     try:
         config = resolve_config(args)
         configure_logging(config)

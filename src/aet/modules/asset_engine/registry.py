@@ -164,6 +164,7 @@ class XlsxAssetRegistryReader:
                 f"Failed to read registry workbook {path}: {exc}",
                 remediation="Verify the file is a valid .xlsx export.",
             ) from exc
+        rows = None
         try:
             sheet = (
                 workbook[self.sheet_name]
@@ -196,6 +197,9 @@ class XlsxAssetRegistryReader:
                 )
             return self._read_rows(rows, index, source)
         finally:
+            # An unfinished row iterator keeps the file open past close().
+            if rows is not None:
+                rows.close()
             workbook.close()
 
     def _read_rows(

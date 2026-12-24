@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from aet.services.sqlite import (
     SqliteRepository,
     all_tables,
     connect,
+    open_repositories,
     sqlite_repositories,
 )
 
@@ -141,9 +143,9 @@ def test_a_non_mapping_document_is_rejected():
 # -- §9.3 both stores build the same bundle --------------------------------
 
 
-def test_both_stores_produce_the_same_bundle_type(tmp_path: Path):
+def test_both_stores_produce_the_same_bundle_type(tmp_path: Path, open_store):
     memory = in_memory_repositories()
-    disk = sqlite_repositories(connect(tmp_path / "aet.db"))
+    disk = open_store(tmp_path / "aet.db")
     assert isinstance(memory, Repositories)
     assert isinstance(disk, Repositories)
 
@@ -152,8 +154,10 @@ def test_both_stores_produce_the_same_bundle_type(tmp_path: Path):
 
 
 @pytest.fixture
-def repositories(tmp_path: Path) -> Repositories:
-    return sqlite_repositories(connect(tmp_path / "aet.db"))
+def repositories(
+    tmp_path: Path, open_store: Callable[[Path], Repositories]
+) -> Repositories:
+    return open_store(tmp_path / "aet.db")
 
 
 def test_add_get_and_list_behave_like_the_in_memory_store(repositories):
@@ -176,6 +180,7 @@ def test_tables_exist_for_every_data_domain(tmp_path: Path):
     connection = connect(tmp_path / "aet.db")
     sqlite_repositories(connection)
     tables = set(all_tables(connection))
+    connection.close()
     assert {
         "projects",
         "source_inputs",
@@ -193,22 +198,24 @@ def test_tables_exist_for_every_data_domain(tmp_path: Path):
 # -- §9.5 state survives the process -------------------------------------
 
 
-def test_entities_written_by_one_connection_are_read_by_another(tmp_path: Path):
+def test_entities_written_by_one_connection_are_read_by_another(
+    tmp_path: Path, open_store
+):
     database = tmp_path / "aet.db"
     written = _asset()
-    sqlite_repositories(connect(database)).assets.add(written)
+    open_store(database).assets.add(written)
 
     # A separate connection stands in for a separate process.
-    reopened = sqlite_repositories(connect(database))
+    reopened = open_store(database)
     [restored] = reopened.assets.list()
     assert restored == written
     assert restored.location == written.location
 
 
-def test_a_full_snapshot_survives_with_its_entities(tmp_path: Path):
+def test_a_full_snapshot_survives_with_its_entities(tmp_path: Path, open_store):
     database = tmp_path / "aet.db"
-    sqlite_repositories(connect(database)).snapshots.add(_snapshot())
-    [restored] = sqlite_repositories(connect(database)).snapshots.list()
+    open_store(database).snapshots.add(_snapshot())
+    [restored] = open_store(database).snapshots.list()
     assert restored.entities[0].attributes["attr.TAG"] == "TCC102-01/067"
     assert restored.layers[0].entity_count == 2
 
@@ -236,13 +243,13 @@ def test_scoped_reads_work_for_tables_without_a_scope_column(repositories):
 # -- §9.7 the audit trail persists -----------------------------------------
 
 
-def test_audit_events_persist_and_keep_their_order(tmp_path: Path):
+def test_audit_events_persist_and_keep_their_order(tmp_path: Path, open_store):
     database = tmp_path / "aet.db"
-    first = sqlite_repositories(connect(database))
+    first = open_store(database)
     first.record_audit_event({"operation": "create-project", "project_id": "p1"})
     first.record_audit_event({"operation": "generate-report", "project_id": "p1"})
 
-    reopened = sqlite_repositories(connect(database))
+    reopened = open_store(database)
     assert [event["operation"] for event in reopened.audit_events] == [
         "create-project",
         "generate-report",
@@ -292,6 +299,7 @@ def test_a_corrupt_document_surfaces_rather_than_returning_a_wrong_entity(
     # producing a wrong entity.
     with pytest.raises(json.JSONDecodeError):
         repositories.projects.list()
+    repositories.close()
 
 
 def test_sqlite_errors_are_not_leaked_as_driver_exceptions(tmp_path: Path):
@@ -304,3 +312,37 @@ def test_sqlite_errors_are_not_leaked_as_driver_exceptions(tmp_path: Path):
         repository.list()
     with pytest.raises(sqlite3.Error):
         connection.execute("SELECT 1")
+
+
+# -- releasing the store ----------------------------------------------------
+
+
+def test_closing_the_bundle_closes_its_connection(tmp_path: Path):
+    repositories = open_repositories(tmp_path / "aet.db")
+    repositories.close()
+    with pytest.raises(InfrastructureError):
+        repositories.projects.list()
+
+
+def test_closing_an_in_memory_bundle_is_harmless():
+    repositories = in_memory_repositories()
+    repositories.close()
+    assert repositories.projects.list() == []
+
+
+def test_a_store_that_fails_to_open_releases_its_connection(
+    tmp_path: Path, monkeypatch
+):
+    opened: list[sqlite3.Connection] = []
+
+    def recording_connect(database: Path) -> sqlite3.Connection:
+        opened.append(connect(database))
+        return opened[-1]
+
+    monkeypatch.setattr("aet.services.sqlite.connect", recording_connect)
+    database = tmp_path / "aet.db"
+    database.write_bytes(b"this is not a sqlite database" * 100)
+    with pytest.raises(InfrastructureError):
+        open_repositories(database)
+    with pytest.raises(sqlite3.ProgrammingError):
+        opened[0].execute("SELECT 1")

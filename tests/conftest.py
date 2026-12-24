@@ -1,12 +1,14 @@
 """Shared fixtures for the AET test suite."""
 
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import ezdxf
 import pytest
 
 from aet.core.logging import reset_logging
-from aet.services.persistence import detach_audit_sink
+from aet.services.persistence import Repositories, detach_audit_sink
+from aet.services.sqlite import open_repositories
 
 
 @pytest.fixture(autouse=True)
@@ -31,3 +33,18 @@ def dxf_file(tmp_path: Path) -> Path:
     document.modelspace().add_line((0, 0), (1, 1))
     document.saveas(path)
     return path
+
+
+@pytest.fixture
+def open_store() -> Iterator[Callable[[Path], Repositories]]:
+    """Open SQLite stores by path, closing every one when the test ends."""
+    opened: list[Repositories] = []
+
+    def _open(database: Path) -> Repositories:
+        repositories = open_repositories(database)
+        opened.append(repositories)
+        return repositories
+
+    yield _open
+    for repositories in opened:
+        repositories.close()

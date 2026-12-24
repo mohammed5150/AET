@@ -99,6 +99,10 @@ class InMemoryAuditTrail:
         return list(self._events)
 
 
+def _nothing_to_release() -> None:
+    """Default release hook: an in-memory store holds no resources."""
+
+
 @dataclass(frozen=True, slots=True)
 class Repositories:
     """Bundle of repositories covering the SDS-002 §9.2 data domains.
@@ -124,6 +128,7 @@ class Repositories:
     reference_editions: Repository[ReferenceEdition]
     reference_revisions: Repository[ReferenceRevision]
     audit: AuditTrail = field(default_factory=InMemoryAuditTrail)
+    release: Callable[[], None] = _nothing_to_release
 
     @property
     def audit_events(self) -> list[dict[str, str]]:
@@ -133,6 +138,10 @@ class Repositories:
     def record_audit_event(self, event: dict[str, str]) -> None:
         """Append an audit record (SDS-002 §9.2.7)."""
         self.audit.record(event)
+
+    def close(self) -> None:
+        """Release whatever the store holds open, such as a connection."""
+        self.release()
 
 
 class RepositoryAuditSink(logging.Handler):

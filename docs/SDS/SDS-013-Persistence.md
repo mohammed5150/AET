@@ -100,6 +100,12 @@ Every database operation is wrapped so a `sqlite3.Error` becomes an
 driver exception crossing a module boundary. Opening an unusable path fails
 the same way, at startup, with the path named.
 
+### 6.1 The opener releases the store
+
+`open_repositories(path)` opens a store and `Repositories.close()` releases
+its connection. Whoever opens a store closes it: each CLI command does so when
+it ends, whether or not it succeeded. Closing an in-memory bundle does nothing.
+
 ## 7. Deliberately Not Included
 
 **Migrations.** Tables are created if absent and a missing field falls back to
