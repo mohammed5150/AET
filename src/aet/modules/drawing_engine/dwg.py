@@ -9,6 +9,7 @@ artifact and carries DWG provenance.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -24,6 +25,15 @@ from aet.modules.drawing_engine.dxf import DxfInterpreter
 
 _CONVERT_TIMEOUT_SECONDS = 300
 _DIAGNOSTIC_LIMIT = 500
+
+_REPAIR_REMEDIATION = (
+    "Repair the drawing in a CAD application (AUDIT or RECOVER) and save it "
+    "again, or export it to DXF there and import the DXF."
+)
+
+#: The preview is the thumbnail a file browser shows. LibreDWG cannot always
+#: decode it, which says nothing about the drawing itself (SDS-006 §3.2).
+_PREVIEW_ERROR = re.compile(r"\bAcDb:Preview\b|\bPreview section\b")
 
 
 class DwgConverter(Protocol):
@@ -90,7 +100,10 @@ class OdaFileConverter:
         # ODA's CLI is directory-based: stage the input in its own folder.
         staging = output_dir / "oda-in"
         staging.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(dwg_path, staging / dwg_path.name)
+        # The last argument is a filter, not a name: brackets in a drawing's
+        # own file name match nothing and leave the converter hanging.
+        staged = staging / "drawing.dwg"
+        shutil.copy2(dwg_path, staged)
         _run(
             [
                 executable,
@@ -100,11 +113,21 @@ class OdaFileConverter:
                 "DXF",
                 "0",
                 "1",
-                dwg_path.name,
+                staged.name,
             ],
             f"ODA File Converter failed for {dwg_path}",
         )
-        produced = output_dir / f"{dwg_path.stem}.dxf"
+        # ODA exits 0 even when it cannot read the drawing; the reason goes to
+        # a report beside where the DXF would have been.
+        report = output_dir / "drawing.dxf.err"
+        if report.is_file():
+            reason = " ".join(report.read_text(errors="replace").split())
+            raise InputError(
+                f"ODA File Converter could not read {dwg_path}: "
+                f"{reason[:_DIAGNOSTIC_LIMIT]}",
+                remediation=_REPAIR_REMEDIATION,
+            )
+        produced = output_dir / "drawing.dxf"
         if not produced.is_file():
             raise ProcessingError(f"ODA File Converter produced no DXF for {dwg_path}")
         return produced
@@ -135,17 +158,17 @@ class LibreDwgConverter:
         )
         # dwg2dxf can drop entities, say so on stderr, and still exit 0. A
         # partial drawing must not pass for a complete one (SDS-006 §3.2).
-        errors = [line for line in diagnostics.splitlines() if line.startswith("ERROR")]
+        errors = [
+            line
+            for line in diagnostics.splitlines()
+            if line.startswith("ERROR") and not _PREVIEW_ERROR.search(line)
+        ]
         if errors:
             raise InputError(
                 f"dwg2dxf reported {len(errors)} error(s) reading {dwg_path}; "
                 "entities may be missing: "
                 f"{'; '.join(errors)[:_DIAGNOSTIC_LIMIT]}",
-                remediation=(
-                    "Repair the drawing in a CAD application (AUDIT or RECOVER) "
-                    "and save it again, or export it to DXF there and import "
-                    "the DXF."
-                ),
+                remediation=_REPAIR_REMEDIATION,
             )
         if not produced.is_file():
             raise ProcessingError(f"dwg2dxf produced no DXF for {dwg_path}")

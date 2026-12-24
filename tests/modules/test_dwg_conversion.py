@@ -52,8 +52,8 @@ class ExplodingConverter:
         raise ProcessingError("converter crashed mid-run")
 
 
-def _dwg_source(tmp_path: Path) -> SourceInput:
-    path = tmp_path / "apron.dwg"
+def _dwg_source(tmp_path: Path, name: str = "apron.dwg") -> SourceInput:
+    path = tmp_path / name
     path.write_bytes(b"pretend dwg bytes")
     return SourceInput(
         project_id="p1",
@@ -170,20 +170,52 @@ def test_backend_execution_failures_are_processing_errors(
         converter.convert(Path(_dwg_source(tmp_path).path), tmp_path / "out")
 
 
-def test_oda_backend_stages_the_input_and_returns_the_dxf(
+def test_libredwg_preview_errors_do_not_reject_a_drawing(
     tmp_path: Path, dxf_file: Path, monkeypatch
 ):
-    """Covers AET's side of the ODA contract; the real tool is not exercised."""
+    """An unreadable thumbnail is not a damaged drawing."""
+    extra = """cat >&2 <<'END'
+ERROR: Skip section AcDb:Preview with max decompression size 0x81c0 > 0x7fff
+ERROR: Invalid section AcDb:Preview count or max decompression size. Sections: 1
+ERROR: Failed to read uncompressed Preview section
+END"""
+    monkeypatch.setenv("DWG2DXF", str(_libredwg_stub(tmp_path, dxf_file, extra)))
+    interpreter = DwgConversionInterpreter(converters=[LibreDwgConverter()])
+    assert len(interpreter.interpret(_dwg_source(tmp_path)).entities) == 1
+
+
+@pytest.mark.parametrize("writes_dxf", [False, True])
+def test_oda_error_report_rejects_the_drawing_despite_exit_zero(
+    tmp_path: Path, dxf_file: Path, monkeypatch, writes_dxf: bool
+):
+    body = 'echo "OdError: .dwg file needs recovery" > "$2/drawing.dxf.err"'
+    if writes_dxf:
+        body += f'\ncp "{dxf_file}" "$2/drawing.dxf"'
+    monkeypatch.setenv("ODA_FILE_CONVERTER", str(_stub(tmp_path / "oda", body)))
+    interpreter = DwgConversionInterpreter(converters=[OdaFileConverter()])
+    with pytest.raises(InputError, match="needs recovery") as excinfo:
+        interpreter.interpret(_dwg_source(tmp_path))
+    assert "RECOVER" in (excinfo.value.remediation or "")
+
+
+@pytest.mark.parametrize("name", ["apron.dwg", "PLAN [REV-A].dwg", "A;B.DWG"])
+def test_oda_backend_stages_the_input_and_returns_the_dxf(
+    tmp_path: Path, dxf_file: Path, monkeypatch, name: str
+):
+    """The filter argument must match whatever the drawing is called."""
     # Called as: ODAFileConverter <in> <out> <version> DXF 0 1 <filter>
     body = (
-        '[ -f "$1/$7" ] && [ "$3 $4 $5 $6" = "ACAD2018 DXF 0 1" ] || exit 9\n'
-        f'cp "{dxf_file}" "$2/apron.dxf"'
+        '[ "$7" = drawing.dwg ] && [ -f "$1/$7" ] || exit 9\n'
+        '[ "$3 $4 $5 $6" = "ACAD2018 DXF 0 1" ] || exit 9\n'
+        f'cp "{dxf_file}" "$2/drawing.dxf"'
     )
     monkeypatch.setenv("ODA_FILE_CONVERTER", str(_stub(tmp_path / "oda", body)))
     interpreter = DwgConversionInterpreter(converters=[OdaFileConverter()])
-    snapshot = interpreter.interpret(_dwg_source(tmp_path))
+    source = _dwg_source(tmp_path, name)
+    snapshot = interpreter.interpret(source)
     assert len(snapshot.entities) == 1
     assert snapshot.metadata["converter"] == "oda"
+    assert snapshot.metadata["source_path"] == source.path
 
 
 needs_libredwg = pytest.mark.skipif(
