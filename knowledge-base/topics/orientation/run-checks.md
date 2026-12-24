@@ -31,7 +31,7 @@ scripts/check.sh
 ```
 
 ### Baseline
-On 2026-12-24 (Python 3.12 and 3.13): all linters clean, pytest 445 passed,
+On 2026-12-24 (Python 3.12 and 3.13): all linters clean, pytest 450 passed,
 no warnings, `aet version` → `aet 0.1.0`. Without LibreDWG on `PATH`
 two of those tests skip instead (`scripts/install_libredwg.sh`); a separate CI
 job runs them. A drop in the

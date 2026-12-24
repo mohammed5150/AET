@@ -14,19 +14,25 @@ Entry format:
 ```
 
 ## 2026-12-24 — DWG error handling and resource leaks fixed
-- Changed: a DWG is rejected when `dwg2dxf` reports errors despite exit code 0
-  (SDS-006 §3.2, §6); converter output that is not UTF-8 no longer crashes the
-  import; CLI commands close their database; the registry reader closes a
-  rejected workbook; unclosed resources now fail the tests; added
-  `scripts/install_libredwg.sh` and a CI job for the real converter.
+- Changed: a DWG is rejected when `dwg2dxf` or ODA reports errors despite exit
+  code 0 (SDS-006 §3, §6), except errors about the preview image only; ODA
+  input is staged under a fixed name; converter output that is not UTF-8 no
+  longer crashes the import; CLI commands close their database; the registry
+  reader closes a rejected workbook; unclosed resources now fail the tests;
+  added `scripts/install_libredwg.sh` and a CI job for the real converter.
 - Verified: `scripts/check.sh` with LibreDWG 0.15 on 3.12 and the test suite on
-  3.13 → 445 passed, 0 skipped, no warnings. Five damaged files that used to import as
-  success are rejected. Of 142 LibreDWG sample drawings, 136 import, 6 are
-  rejected.
-- Open: the real ODA File Converter (first choice when installed) and real
-  project DWGs are untested. The Mapbox MCP server rejects its token (HTTP
-  401). `claude/lux-grid-improvements-yr935b` holds only work merged in #26;
-  owner to delete it. `develop` is already gone from the remote.
+  3.13 → 450 passed, 0 skipped, no warnings. Five damaged files are rejected by
+  both LibreDWG and ODA File Converter 27.11. One real project drawing
+  (26,494 entities) gives identical entities through both converters and runs
+  through the whole pipeline.
+- Open: asset counts from that drawing are not usable yet. It has 3,191 circles
+  on AGL lighting layers, and derivation reads block references only
+  (SDS-010), so none became assets. Signs look counted twice (foundation and
+  coordinate blocks), some blanking plates count as light fittings, and manhole
+  blocks are unclassified. The owner must confirm the drawing conventions. Drawings over 10 MB
+  are untested. The Mapbox MCP server rejects its token (HTTP 401).
+  `claude/lux-grid-improvements-yr935b` holds only work merged in #26; owner to
+  delete it. `develop` is already gone from the remote.
 - Lessons: 20261224-dwg2dxf-exit-zero, 20261224-resource-warnings.
 
 ## 2026-10-30 — Agent knowledge base set up

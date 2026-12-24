@@ -34,14 +34,24 @@ Synthetic 6-entity DWG (AC1032), 64 bytes overwritten with 0xFF at one offset
 Garbage, empty and 25–90 % truncated files did fail with `PROCESSING_ERROR`.
 After the fix all five damaged files fail with `INPUT_ERROR`.
 
-Cost of the rule: of the 142 sample drawings in the LibreDWG 0.15 source, 136
-import and 6 are rejected. At least one of the 6 (`2010/Leader.dwg`) starts
-with an error about its preview image only.
+Of the 142 sample drawings in the LibreDWG 0.15 source, 137 import and 5 are
+rejected.
+
+The first version of the rule also rejected a sound real project drawing, over
+errors about its preview thumbnail only. Those errors are now ignored.
+
+ODA File Converter 27.11 also exits 0 on damaged files, but writes no DXF and
+puts the reason in `<name>.dxf.err`. It rejected the same five damaged files.
+A file name with brackets made it hang, so AET stages the input under a fixed
+name. On the samples the two converters gave the same entity counts except for
+drawings in R13 format or older.
 
 ## Rule
 - Never trust a converter's exit code alone; read its diagnostics.
-- The real ODA File Converter has not been run against AET, so whether it
-  hides errors the same way is unknown. Check that before relying on it.
+- Try a rejection rule on real project drawings before trusting it; synthetic
+  files did not show the thumbnail case.
+- Compare both converters on the same drawing when a result is in doubt.
+- ODA needs a display; see SDS-006 §3.1 for running it on a server.
 - Test converter changes against damaged files as well as a clean round trip.
 - LibreDWG is not packaged for Ubuntu 24.04. Run
   `scripts/install_libredwg.sh PREFIX` (a few minutes) and put `PREFIX/bin` on
